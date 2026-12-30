@@ -1,0 +1,38 @@
+# macOS / Xcode
+.DS_Store
+xcuserdata/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+!Packages/**/*.xcworkspace
+build/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Rust
+Engine/target/
+Engine/Cargo.lock
+
+# Built from Vendor/KeyKeyMac by Scripts/build-engine.sh
+Packages/KeyKeyCore/Artifacts/
+
+# Personal signing settings (see Config/Base.xcconfig)
+Config/Local.xcconfig
+
+# Generated Info.plist / entitlements are produced by XcodeGen from project.yml
+App/Info.plist
+App/KeyKey.entitlements
+Keyboard/Info.plist
+Keyboard/Keyboard.entitlements
+
+# Signing material and fastlane output (never commit)
+credentials/
+fastlane/.env
+fastlane/report.xml
+fastlane/README.md
+*.mobileprovision
+*.ipa
+*.dSYM.zip

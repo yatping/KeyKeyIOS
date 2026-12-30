@@ -1,0 +1,3 @@
+# Bilingual UI copy is kept on one line per language.
+disabled_rules:
+  - line_length

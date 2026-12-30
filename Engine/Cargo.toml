@@ -1,0 +1,21 @@
+[package]
+name = "keykey_engine_ios"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "iOS build shim for the KeyKey pure-Rust engine (sources compiled unmodified from Vendor/KeyKeyMac/EngineRust)"
+publish = false
+
+[lib]
+name = "keykey_engine"
+crate-type = ["staticlib", "rlib"]
+
+# Zero external crates, same as upstream.
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = "debuginfo"

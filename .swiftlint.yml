@@ -1,0 +1,30 @@
+excluded:
+  - Vendor
+  - Engine/target
+  - Packages/KeyKeyCore/Artifacts
+  - Packages/*/.build
+  - build
+disabled_rules:
+  - trailing_comma
+  - opening_brace
+  - todo
+  - identifier_name
+  - force_unwrapping
+  - large_tuple
+  - optional_data_string_conversion
+line_length:
+  warning: 150
+  ignores_comments: true
+  ignores_urls: true
+file_length:
+  warning: 700
+type_body_length:
+  warning: 500
+function_body_length:
+  warning: 90
+cyclomatic_complexity:
+  warning: 16
+nesting:
+  type_level: 3
+function_parameter_count:
+  warning: 6

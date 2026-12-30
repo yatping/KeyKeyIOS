@@ -1,0 +1,77 @@
+# Release automation for KeyKeyIOS.
+#
+#   fastlane ios beta      build and upload to TestFlight
+#
+# Everything account-specific comes from fastlane/.env (git-ignored); see
+# fastlane/.env.example. Signing is manual: the distribution certificate is imported
+# into a throwaway keychain and each bundle uses its own App Store profile.
+
+default_platform(:ios)
+
+PROJECT = "KeyKeyIOS.xcodeproj"
+KEYCHAIN = "keykey-fastlane"
+
+platform :ios do
+  def api_key
+    app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_filepath: ENV.fetch("ASC_KEY_PATH")
+    )
+  end
+
+  # target name => [bundle identifier, provisioning profile path]
+  def bundles
+    app = ENV.fetch("KEYKEY_BUNDLE_ID")
+    {
+      "KeyKey" => [app, ENV.fetch("IOS_PROVISIONING_PROFILE")],
+      "Keyboard" => ["#{app}.Keyboard", ENV.fetch("IOS_KEYBOARD_PROVISIONING_PROFILE")],
+    }
+  end
+
+  desc "Build the app and keyboard and upload them to TestFlight"
+  lane :beta do
+    key = api_key
+    root = File.expand_path("..", __dir__)
+    sh("cd '#{root}' && xcodegen generate --quiet")
+
+    password = SecureRandom.hex(16)
+    delete_keychain(name: KEYCHAIN) if File.exist?(File.expand_path("~/Library/Keychains/#{KEYCHAIN}-db"))
+    create_keychain(name: KEYCHAIN, password: password, unlock: true, timeout: 3600, add_to_search_list: true)
+    begin
+      import_certificate(
+        certificate_path: ENV.fetch("IOS_P12_PATH"),
+        certificate_password: ENV.fetch("IOS_P12_PASSWORD"),
+        keychain_name: KEYCHAIN, keychain_password: password
+      )
+
+      profiles = {}
+      bundles.each do |target, (identifier, profile_path)|
+        install_provisioning_profile(path: profile_path)
+        name = sh("security cms -D -i '#{profile_path}' | plutil -extract Name raw -", log: false).strip
+        profiles[identifier] = name
+        update_code_signing_settings(
+          path: PROJECT, targets: [target], use_automatic_signing: false,
+          team_id: ENV.fetch("APPLE_TEAM_ID"), bundle_identifier: identifier,
+          profile_name: name, code_sign_identity: "Apple Distribution"
+        )
+      end
+
+      build = (latest_testflight_build_number(api_key: key, app_identifier: ENV.fetch("KEYKEY_BUNDLE_ID"),
+                                              initial_build_number: 0) + 1).to_s
+      build_app(
+        project: PROJECT, scheme: "KeyKey", configuration: "Release",
+        output_directory: "build", output_name: "KeyKey.ipa", clean: true,
+        export_method: "app-store",
+        export_options: { provisioningProfiles: profiles, signingStyle: "manual", teamID: ENV.fetch("APPLE_TEAM_ID") },
+        xcargs: "CURRENT_PROJECT_VERSION=#{build} OTHER_CODE_SIGN_FLAGS='--keychain #{KEYCHAIN}-db'"
+      )
+      upload_to_testflight(
+        api_key: key, ipa: "build/KeyKey.ipa", apple_id: ENV["APPLE_APP_ID"],
+        skip_waiting_for_build_processing: ENV["KEYKEY_WAIT_FOR_PROCESSING"] != "1"
+      )
+    ensure
+      delete_keychain(name: KEYCHAIN)
+    end
+  end
+end

@@ -1,0 +1,9 @@
+--swiftversion 5.9
+--maxwidth 120
+--indent 4
+--wraparguments before-first
+--wrapcollections before-first
+--stripunusedargs closure-only
+--self remove
+--disable wrapMultilineStatementBraces,redundantReturn,preferKeyPath,trailingCommas
+--exclude Vendor,Engine/target,Packages/KeyKeyCore/Artifacts,**/.build,build

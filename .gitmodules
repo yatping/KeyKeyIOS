@@ -1,0 +1,4 @@
+[submodule "Vendor/KeyKeyMac"]
+	path = Vendor/KeyKeyMac
+	url = https://github.com/keithligh/KeyKeyMac
+	shallow = true
