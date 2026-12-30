@@ -7,6 +7,11 @@
             UIColor { $0.userInterfaceStyle == .dark ? dark : light }
         }
 
+        /// The KeyKey plum, as in the app icon. Marks the current mode and the primary key.
+        static let accent = dynamic(
+            light: UIColor(red: 0.447, green: 0.149, blue: 0.722, alpha: 1),
+            dark: UIColor(red: 0.608, green: 0.365, blue: 0.898, alpha: 1)
+        )
         static let keyBackground = dynamic(light: .white, dark: UIColor(white: 1, alpha: 0.30))
         static let functionBackground = dynamic(
             light: UIColor(red: 0.67, green: 0.70, blue: 0.75, alpha: 1), dark: UIColor(white: 1, alpha: 0.14)

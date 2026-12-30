@@ -29,6 +29,7 @@
             allowsSelfSizing = true
             translatesAutoresizingMaskIntoConstraints = false
 
+            tintColor = KeyboardTheme.accent
             separator.backgroundColor = UIColor.separator.withAlphaComponent(0.25)
             accessory.tintColor = KeyboardTheme.secondaryLabel
             accessory.addTarget(self, action: #selector(accessoryTapped), for: .touchUpInside)
