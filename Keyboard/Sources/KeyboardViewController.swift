@@ -12,7 +12,11 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
 
         let document = ProxyDocument { [unowned self] in textDocumentProxy }
-        let controller = KeyboardController(dataDirectory: KeyKeyEnvironment.engineDataDirectory())
+        // The engine takes long enough to load that the system can give up on a keyboard
+        // that waits for it, so the keys go up first.
+        let controller = KeyboardController(
+            dataDirectory: KeyKeyEnvironment.engineDataDirectory(), startsEngineLater: true
+        )
         controller.document = document
         controller.onNextKeyboard = { [weak self] in self?.advanceToNextInputMode() }
         self.document = document
@@ -20,7 +24,19 @@ final class KeyboardViewController: UIInputViewController {
 
         let keyboard = KeyKeyInputView(controller: controller)
         keyboard.onDismiss = { [weak self] in self?.dismissKeyboard() }
-        inputView = keyboard
+        // The keyboard goes inside the system's own input view, pinned to its edges.
+        // Replacing `inputView` outright leaves the keyboard without a width: the system
+        // only sizes the view it created, and the keys end up off the left edge.
+        view.addSubview(keyboard)
+        NSLayoutConstraint.activate([
+            keyboard.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keyboard.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            keyboard.topAnchor.constraint(equalTo: view.topAnchor),
+            keyboard.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        DispatchQueue.main.async { [weak controller] in
+            controller?.startEngineIfNeeded()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {

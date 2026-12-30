@@ -22,6 +22,10 @@ final class SwipeService {
         }
     }
 
+    func vocabularyURL(for vocabulary: InputMode.SwipeVocabulary) -> URL? {
+        SwipeService.fileName(for: vocabulary).flatMap { lexiconDirectory?.appendingPathComponent($0) }
+    }
+
     /// Starts loading a vocabulary in the background so the first swipe is instant.
     func prepare(_ vocabulary: InputMode.SwipeVocabulary, layout: SwipeKeyboardLayout) {
         guard decoders[vocabulary] == nil, !loading.contains(vocabulary),
@@ -43,10 +47,12 @@ final class SwipeService {
     func decode(
         _ path: [CGPoint], vocabulary: InputMode.SwipeVocabulary, layout: SwipeKeyboardLayout, limit: Int
     ) -> [SwipeCandidate] {
-        guard var decoder = decoders[vocabulary] else {
-            prepare(vocabulary, layout: layout)
-            return []
+        if decoders[vocabulary] == nil {
+            // The background load has not finished (or never started). The files are
+            // small, so load now rather than throw the user's first swipe away.
+            prepareSynchronously(vocabulary, layout: layout)
         }
+        guard var decoder = decoders[vocabulary] else { return [] }
         if decoder.layout != layout {
             decoder = decoder.with(layout: layout)
             decoders[vocabulary] = decoder

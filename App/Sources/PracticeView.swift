@@ -6,12 +6,22 @@ import UIKit
 /// A text area that always uses the KeyKey keyboard, so it can be tried before (or
 /// without) enabling it system-wide. It runs the very same keyboard code as the extension.
 struct PracticeView: View {
+    @State private var keyboardIsUp = false
+
     var body: some View {
         NavigationStack {
             PracticeTextView()
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .navigationTitle(Loc.pick("試打", "Try It"))
                 .navigationBarTitleDisplayMode(.inline)
+                // The keyboard is translucent: without this the tab bar shows through it.
+                .toolbar(keyboardIsUp ? .hidden : .visible, for: .tabBar)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardIsUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardIsUp = false
         }
     }
 }

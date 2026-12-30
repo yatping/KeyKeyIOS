@@ -18,6 +18,16 @@
             collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
             super.init(frame: .zero)
             collection.backgroundColor = .clear
+            if #available(iOS 26.0, *) {
+                // Under another app's toolbar the system blurs the edges of scrolling
+                // content. Here that is the candidates themselves, so switch it off.
+                for effect in [
+                    collection.topEdgeEffect, collection.bottomEdgeEffect,
+                    collection.leftEdgeEffect, collection.rightEdgeEffect,
+                ] {
+                    effect.isHidden = true
+                }
+            }
             collection.showsHorizontalScrollIndicator = false
             collection.alwaysBounceHorizontal = scrollDirection == .horizontal
             collection.alwaysBounceVertical = scrollDirection == .vertical

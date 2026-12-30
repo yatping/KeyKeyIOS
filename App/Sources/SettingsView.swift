@@ -59,6 +59,7 @@ struct SettingsView: View {
                         Loc.pick("喺文字欄內顯示組字", "Show composition in the text field"),
                         isOn: $settings.inlineComposition
                     )
+                    Toggle(Loc.pick("聯想下一個字", "Suggest the next character"), isOn: $settings.nextCharacterSuggestions)
                     Toggle(Loc.pick("輸出簡體字", "Output Simplified Chinese"), isOn: $settings.simplifiedOutput)
                     Toggle(
                         Loc.pick("英文句首自動大楷", "Auto-capitalise English sentences"),

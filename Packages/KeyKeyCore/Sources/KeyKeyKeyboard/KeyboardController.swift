@@ -47,7 +47,15 @@ public final class KeyboardController {
     /// Why the Chinese engine is unavailable, if it failed to start.
     public private(set) var engineError: String?
 
-    private var engine: KeyKeyEngine?
+    /// The engine, started on first use when the keyboard was created with
+    /// `startsEngineLater`.
+    private var engine: KeyKeyEngine? {
+        startEngineIfNeeded(announce: true)
+        return loadedEngine
+    }
+
+    private var loadedEngine: KeyKeyEngine?
+    private var engineStarted = false
     private let dataDirectory: URL?
     private let userDirectory: URL
     private let state: UserDefaults
@@ -67,9 +75,15 @@ public final class KeyboardController {
         /// or a Cantonese code as sent to the engine).
         var applied: String
         var alternatives: [String]
-        /// The syllable separator sent to the engine ahead of a Cantonese code, if any.
+        /// What was put in front of it: a syllable separator (Cantonese) or a space (English).
         var separator = ""
     }
+
+    /// The keystrokes that make up the engine's current composition, kept in step with
+    /// it so Backspace can tell where the last syllable starts. `nil` when that is no
+    /// longer known (after a candidate was picked from the middle of a composition).
+    private var reading: String? = ""
+    private lazy var segmenter: SyllableSegmenter? = swipe.vocabularyURL(for: .cantonese).map(SyllableSegmenter.init)
 
     /// Keeps the engine from joining the letters of two syllables.
     private static let syllableSeparator = "'"
@@ -87,12 +101,16 @@ public final class KeyboardController {
     ///   - userDirectory: Writable folder for the engine.
     ///   - settings: Options from the app.
     ///   - state: Where the keyboard remembers its own state (the current mode).
+    ///   - startsEngineLater: Leaves loading the Chinese engine, which takes a noticeable
+    ///     moment, to ``startEngineIfNeeded()`` or the first key press. A keyboard
+    ///     extension uses this to get its keys on screen first.
     public init(
         dataDirectory: URL?,
         lexiconDirectory: URL? = nil,
         userDirectory: URL = KeyKeyEnvironment.engineUserDirectory,
         settings: KeyboardSettings = .load(),
-        state: UserDefaults = .standard
+        state: UserDefaults = .standard,
+        startsEngineLater: Bool = false
     ) {
         self.dataDirectory = dataDirectory
         self.userDirectory = userDirectory
@@ -110,8 +128,25 @@ public final class KeyboardController {
         layoutContext = LayoutContext(mode: mode)
         layout = KeyboardLayouts.make(layoutContext)
 
-        startEngine()
+        if !startsEngineLater {
+            startEngineIfNeeded(announce: false)
+        }
         refreshBar()
+    }
+
+    /// Loads the Chinese engine if that was left for later. Does nothing otherwise.
+    public func startEngineIfNeeded() {
+        startEngineIfNeeded(announce: true)
+    }
+
+    private func startEngineIfNeeded(announce: Bool) {
+        guard !engineStarted else { return }
+        engineStarted = true
+        startEngine()
+        if announce, engineError != nil {
+            refreshBar()
+            onChange?([.bar])
+        }
     }
 
     // MARK: Lifecycle
@@ -123,8 +158,9 @@ public final class KeyboardController {
         }
         do {
             let engine = try KeyKeyEngine(dataDirectory: dataDirectory, userDirectory: userDirectory)
-            self.engine = engine
+            loadedEngine = engine
             engineError = nil
+            engine.suggestsFollowingCharacters = settings.nextCharacterSuggestions
             if !mode.isEnglish {
                 try engine.switchInputMethod(to: mode.id)
             }
@@ -140,6 +176,10 @@ public final class KeyboardController {
     public func reloadSettings(_ newSettings: KeyboardSettings = .load()) {
         guard newSettings != settings else { return }
         settings = newSettings
+        if let engine, engine.suggestsFollowingCharacters != settings.nextCharacterSuggestions {
+            finishComposition()
+            engine.suggestsFollowingCharacters = settings.nextCharacterSuggestions
+        }
         if let engine, engine.isSimplifiedOutput != settings.simplifiedOutput {
             engine.isSimplifiedOutput = settings.simplifiedOutput
         }
@@ -166,13 +206,16 @@ public final class KeyboardController {
     ///   the keyboard left it (the user tapped elsewhere, the app cleared the field).
     ///   Whatever was being composed is then abandoned.
     public func documentDidChange(compositionIntact: Bool = false) {
-        guard !compositionIntact, engine?.isComposing == true || !markedText.isEmpty else {
+        guard !compositionIntact,
+              loadedEngine?.isComposing == true || !markedText.isEmpty || snapshot.candidatesVisible
+        else {
             updateAutoCapitalization()
             return
         }
         engine?.reset()
         markedText = ""
         snapshot = EngineSnapshot()
+        reading = ""
         clearSwipe()
         refreshBar()
         onChange?(.bar)
@@ -181,10 +224,22 @@ public final class KeyboardController {
     /// Finishes the composition, leaving its text in the document. Call when the
     /// keyboard is about to disappear.
     public func finishComposition() {
-        guard let engine, engine.isComposing else { return }
+        guard let engine else { return }
+        guard engine.isComposing else {
+            if snapshot.candidatesVisible {
+                // Next-character suggestions belong to the text field that is going away.
+                engine.dismissSuggestions()
+                snapshot = EngineSnapshot()
+                reading = ""
+                refreshBar()
+                onChange?(.bar)
+            }
+            return
+        }
         let residue = engine.finishComposition()
         commitToDocument(residue)
         snapshot = EngineSnapshot()
+        reading = ""
         clearSwipe()
         refreshBar()
         onChange?(.bar)
@@ -227,11 +282,16 @@ public final class KeyboardController {
             case .on: .shift
             case .locked: .capsLock
             }
+            var followedSeparator = false
             if followsSwipedSyllable, engine.isComposing, code.properties.isAlphabetic {
                 // A swiped syllable is complete: letters tapped after it start the next one.
                 _ = engine.type(Self.syllableSeparator)
+                followedSeparator = true
             }
             let result = engine.handle(keyCode: code.value, modifiers: modifiers)
+            if result.handled, engine.isComposing {
+                reading?.append((followedSeparator ? Self.syllableSeparator : "") + text)
+            }
             apply(result, fallback: text)
         }
         if layoutContext.shift == .on {
@@ -257,29 +317,34 @@ public final class KeyboardController {
         onFeedback?(.function)
         if let record = lastSwipe, record.vocabulary == .english {
             // Backspace right after a swipe takes the whole word back, like iOS.
-            deleteBackward(count: record.applied.count)
+            // …including the space that was put in front of it.
+            deleteBackward(count: record.applied.count + record.separator.count)
             clearSwipe()
             updateAutoCapitalization()
             return
         }
-        if let record = lastSwipe, record.vocabulary == .cantonese, let engine {
-            // Take the swiped syllable back whole, so the syllables before it stay as they were.
-            var result = EngineSnapshot()
-            for _ in 0 ..< record.separator.count + record.applied.count {
-                result = engine.handle(.backspace)
-            }
-            clearSwipe()
-            apply(result, fallback: "")
-            return
-        }
         clearSwipe()
         if let engine, !mode.isEnglish {
-            let result = engine.handle(.backspace)
+            // The engine drops one keystroke, which would respell the last character
+            // (你 "nei" turning into 呢 "ne"). In the romanised modes, take the whole
+            // last syllable instead, so the characters before it stay as they were.
+            var presses = 1
+            if mode.swipe == .cantonese, let reading, let segmenter {
+                presses = max(segmenter.lengthOfLastUnit(in: reading), 1)
+            }
+            var result = engine.handle(.backspace)
+            var done = 1
+            while done < presses, result.handled, engine.isComposing {
+                result = engine.handle(.backspace)
+                done += 1
+            }
+            reading = reading.map { String($0.dropLast(done)) }
             if result.handled {
                 apply(result, fallback: "")
                 return
             }
             snapshot = EngineSnapshot()
+            reading = ""
             refreshBar()
             onChange?(.bar)
         }
@@ -365,6 +430,7 @@ public final class KeyboardController {
         mode = newMode
         state.set(newMode.id, forKey: StateKey.mode)
         snapshot = EngineSnapshot()
+        reading = ""
 
         var context = layoutContext
         context.mode = newMode
@@ -385,7 +451,11 @@ public final class KeyboardController {
             guard let engine else { return }
             onFeedback?(.key)
             clearSwipe()
-            apply(engine.selectCandidate(at: index), fallback: "")
+            let result = engine.selectCandidate(at: index)
+            if engine.isComposing {
+                reading = nil // part of the composition was committed; what is left is unknown
+            }
+            apply(result, fallback: "")
         case let .swipeAlternative(text):
             onFeedback?(.key)
             replaceSwipe(with: text)
@@ -428,7 +498,7 @@ public final class KeyboardController {
     /// Whether a swipe across the letter keys means anything right now.
     public var acceptsSwipes: Bool {
         settings.swipeEnabled && layoutContext.page == .letters && mode.swipe != .none
-            && (mode.isEnglish || engine != nil)
+            && (mode.isEnglish || loadedEngine != nil || !engineStarted)
     }
 
     /// Warms up the vocabulary for the current mode.
@@ -455,12 +525,12 @@ public final class KeyboardController {
         clearSwipe(keepSpaceDebt: true)
         let alternatives = results.dropFirst().map(\.word)
         if mode.isEnglish {
-            if previous != nil || owesSpaceAfterSwipe || needsSpaceBeforeWord {
-                document?.insert(" ")
-            }
+            let space = previous != nil || owesSpaceAfterSwipe || needsSpaceBeforeWord ? " " : ""
             let word = cased(best.word)
-            document?.insert(word)
-            lastSwipe = SwipeRecord(vocabulary: .english, applied: word, alternatives: alternatives.map(cased))
+            document?.insert(space + word)
+            lastSwipe = SwipeRecord(
+                vocabulary: .english, applied: word, alternatives: alternatives.map(cased), separator: space
+            )
             owesSpaceAfterSwipe = true
             if layoutContext.shift == .on {
                 setShift(.off)
@@ -472,6 +542,7 @@ public final class KeyboardController {
             // syllable boundary ("ngo" + "ng" read as "ngong") and change earlier words.
             let separator = engine.isComposing ? Self.syllableSeparator : ""
             let result = engine.type(separator + best.word)
+            reading?.append(separator + best.word)
             lastSwipe = SwipeRecord(
                 vocabulary: .cantonese,
                 applied: best.word,
@@ -494,6 +565,7 @@ public final class KeyboardController {
             for _ in record.applied {
                 _ = engine.handle(.backspace)
             }
+            reading = reading.map { String($0.dropLast(record.applied.count)) + text }
             // The separator typed before the syllable stays in place.
             record.applied = text
             record.alternatives = alternatives
@@ -528,7 +600,8 @@ public final class KeyboardController {
 
     private var needsSpaceBeforeWord: Bool {
         guard let last = document?.contextBeforeInput?.last else { return false }
-        return !(last.isWhitespace || "([{\"'“‘-/".contains(last))
+        // Chinese text is not spaced, so a word swiped straight after it needs none.
+        return last.isASCII && !(last.isWhitespace || "([{\"'“‘-/".contains(last))
     }
 
     private func cased(_ word: String) -> String {
@@ -546,6 +619,9 @@ public final class KeyboardController {
             onFeedback?(.rejected)
         }
         snapshot = result
+        if engine?.isComposing != true {
+            reading = ""
+        }
         if !result.committedText.isEmpty {
             commitToDocument(result.committedText)
         }

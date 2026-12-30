@@ -170,6 +170,29 @@ public final class KeyKeyEngine {
         set { _ = kk_runtime_set_sc_enabled(runtime, newValue ? 1 : 0) }
     }
 
+    /// Offer the characters that commonly follow the one just committed (upstream's
+    /// "associated phrases", 聯想詞) as candidates. Changing it restarts the runtime,
+    /// so set it between compositions.
+    public var suggestsFollowingCharacters: Bool {
+        get { KeyKeyEngine.aroundFilters(userDirectory: userDirectory).contains(KeyKeyEngine.associatedPhraseFilter) }
+        set {
+            guard newValue != suggestsFollowingCharacters else { return }
+            var filters = KeyKeyEngine.aroundFilters(userDirectory: userDirectory)
+            filters.removeAll { $0 == KeyKeyEngine.associatedPhraseFilter }
+            if newValue {
+                filters.append(KeyKeyEngine.associatedPhraseFilter)
+            }
+            stop()
+            KeyKeyEngine.writeAroundFilters(filters, userDirectory: userDirectory)
+            try? start()
+        }
+    }
+
+    /// Hides suggestions that are showing without touching the document.
+    public func dismissSuggestions() {
+        _ = EngineSnapshot.decode(kk_session_dismiss_associated_if_any(session, runtime))
+    }
+
     // MARK: Typing
 
     public var isComposing: Bool {
@@ -249,6 +272,33 @@ public final class KeyKeyEngine {
             value.withEngineBytes { kk_plist_set_string(plist, keyPointer, keyLength, $0, $1) }
         }
         _ = kk_plist_write(plist)
+    }
+
+    private static let associatedPhraseFilter = "AssociatedPhrase"
+    private static let aroundFiltersKey = "ActivatedAroundFilters"
+
+    private static func mainPreferences(userDirectory: URL) -> [String: Any] {
+        let file = preferenceFile(module: nil, userDirectory: userDirectory)
+        guard let data = try? Data(contentsOf: file),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return [:] }
+        return plist
+    }
+
+    private static func aroundFilters(userDirectory: URL) -> [String] {
+        mainPreferences(userDirectory: userDirectory)[aroundFiltersKey] as? [String] ?? []
+    }
+
+    /// The engine's C interface only sets strings, and this preference is a list, so
+    /// the file is rewritten here. Call only while no runtime has it open.
+    private static func writeAroundFilters(_ filters: [String], userDirectory: URL) {
+        var plist = mainPreferences(userDirectory: userDirectory)
+        plist[aroundFiltersKey] = filters
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) else {
+            return
+        }
+        try? FileManager.default.createDirectory(at: userDirectory, withIntermediateDirectories: true)
+        try? data.write(to: preferenceFile(module: nil, userDirectory: userDirectory), options: .atomic)
     }
 
     static func preferenceFile(module: String?, userDirectory: URL) -> URL {

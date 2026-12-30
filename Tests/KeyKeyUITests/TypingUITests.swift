@@ -51,7 +51,7 @@ class XCUITestCase: XCTestCase {
         continueAfterFailure = false
         app.launchArguments = ["-initialTab", "practice", "-AppleLanguages", "(zh-Hant)"]
         app.launch()
-        XCTAssertTrue(key("q").waitForExistence(timeout: 15), "the KeyKey keyboard should appear")
+        XCTAssertTrue(key("Space").waitForExistence(timeout: 15), "the KeyKey keyboard should appear")
         // Start every test from the default mode and an empty field.
         let cantonese = app.cells["粵  智慧粵語"].firstMatch
         if cantonese.exists {

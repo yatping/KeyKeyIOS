@@ -143,7 +143,7 @@ final class KeyboardControllerTests: XCTestCase {
     func testBackspaceEditsCompositionThenDeletesDocumentText() {
         document.text = "係"
         type("ne")
-        controller.press(.backspace)
+        // One press removes the whole character being composed, not one letter of it.
         controller.press(.backspace)
         XCTAssertEqual(document.visible, "係")
         controller.press(.backspace)
@@ -216,6 +216,39 @@ final class KeyboardControllerTests: XCTestCase {
         XCTAssertEqual(document.text, "你好")
     }
 
+    func testCommittedCharacterOffersNextCharacters() throws {
+        for key in ["n", "e", "i"] {
+            controller.press(.input(key))
+        }
+        controller.press(.space)
+        XCTAssertEqual(document.text, "你")
+        let suggestions = controller.barItems.compactMap { item -> (String, Int)? in
+            if case let .candidate(text, index) = item {
+                (text, index)
+            } else {
+                nil
+            }
+        }
+        XCTAssertTrue(suggestions.contains { $0.0 == "好" })
+        let pick = try XCTUnwrap(suggestions.first)
+        controller.select(.candidate(pick.0, index: pick.1))
+        XCTAssertEqual(document.text, "你" + pick.0)
+
+        // Typing on dismisses the suggestions instead of picking one.
+        controller.press(.enter)
+        for key in ["n", "e", "i"] {
+            controller.press(.input(key))
+        }
+        controller.press(.space)
+        for key in ["h", "o", "u"] {
+            controller.press(.input(key))
+        }
+        controller.press(.space)
+        XCTAssertTrue(document.text.hasSuffix("你好"), document.text)
+        controller.press(.backspace)
+        XCTAssertTrue(document.text.hasSuffix("你"), document.text)
+    }
+
     func testSecondCantoneseSwipeLeavesTheFirstSyllableAlone() {
         swipe("ngo")
         XCTAssertEqual(document.marked, "我")
@@ -239,6 +272,85 @@ final class KeyboardControllerTests: XCTestCase {
         controller.press(.backspace)
         XCTAssertEqual(document.marked, "")
         XCTAssertEqual(document.text, "你好")
+    }
+
+    func testBackspaceRemovesEachSwipedSyllableInOnePress() {
+        swipe("nei")
+        swipe("hou")
+        XCTAssertEqual(document.marked, "你好")
+        controller.press(.backspace)
+        XCTAssertEqual(document.marked, "你")
+        // The first syllable must go whole too, not be respelled letter by letter.
+        controller.press(.backspace)
+        XCTAssertEqual(document.marked, "")
+        XCTAssertEqual(document.text, "")
+    }
+
+    func testBackspaceLeavesNoStrayLettersBehind() {
+        // Teach the engine to prefer 呢 for "nei", as a used keyboard would have.
+        for key in ["n", "e", "i"] {
+            controller.press(.input(key))
+        }
+        let other = controller.barItems.first {
+            if case .candidate("呢", _) = $0 {
+                true
+            } else {
+                false
+            }
+        }
+        if let other {
+            controller.select(other)
+        }
+        controller.press(.enter)
+        document.text = ""
+
+        for key in ["n", "e", "i", "h", "o", "u"] {
+            controller.press(.input(key))
+        }
+        controller.press(.backspace)
+        let afterOne = document.marked
+        // What is left must be exactly "nei": typing "hou" again gives the same text.
+        for key in ["h", "o", "u"] {
+            controller.press(.input(key))
+        }
+        controller.press(.backspace)
+        XCTAssertEqual(document.marked, afterOne)
+        XCTAssertEqual(afterOne.count, 1)
+        controller.press(.backspace)
+        XCTAssertEqual(document.marked, "")
+    }
+
+    func testSyllableSegmenterFindsTheLastUnit() {
+        let segmenter = SyllableSegmenter(syllables: ["nei", "ne", "hou", "ho", "ngo", "ng", "go", "gon", "m", "ma"])
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: "neihou"), 3)
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: "neih"), 1)
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: "nei"), 3)
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: "ngo'ng"), 3)
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: "ngo'"), 4)
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: "ngogo"), 2)
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: "xq"), 2)
+        XCTAssertEqual(segmenter.lengthOfLastUnit(in: ""), 0)
+    }
+
+    func testBackspaceRemovesAWholeTappedCharacter() {
+        for key in ["n", "e", "i", "h", "o", "u"] {
+            controller.press(.input(key))
+        }
+        XCTAssertEqual(document.marked, "你好")
+        controller.press(.backspace)
+        XCTAssertEqual(document.marked, "你")
+        controller.press(.backspace)
+        XCTAssertEqual(document.marked, "")
+        XCTAssertEqual(document.text, "")
+
+        // With nothing being composed, backspace deletes from the document as usual.
+        for key in ["n", "e", "i"] {
+            controller.press(.input(key))
+        }
+        controller.press(.enter)
+        XCTAssertEqual(document.text, "你")
+        controller.press(.backspace)
+        XCTAssertEqual(document.text, "")
     }
 
     func testTappingAfterACantoneseSwipeStartsANewSyllable() {

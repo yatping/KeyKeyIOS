@@ -58,6 +58,8 @@ public struct KeyboardSettings: Equatable, Sendable {
     /// the candidate bar. Some apps handle marked text badly; this is the escape hatch.
     public var inlineComposition = true
     public var simplifiedOutput = false
+    /// Offer likely next characters after each committed one.
+    public var nextCharacterSuggestions = true
     public var autoCapitalization = true
     public var doubleSpacePeriod = true
 
@@ -71,6 +73,7 @@ public struct KeyboardSettings: Equatable, Sendable {
         static let popups = "keyPopupsEnabled"
         static let inline = "inlineComposition"
         static let simplified = "simplifiedOutput"
+        static let suggestions = "nextCharacterSuggestions"
         static let autoCapitalization = "autoCapitalization"
         static let doubleSpacePeriod = "doubleSpacePeriod"
     }
@@ -92,6 +95,7 @@ public struct KeyboardSettings: Equatable, Sendable {
         settings.keyPopupsEnabled = flag(Key.popups, settings.keyPopupsEnabled)
         settings.inlineComposition = flag(Key.inline, settings.inlineComposition)
         settings.simplifiedOutput = flag(Key.simplified, settings.simplifiedOutput)
+        settings.nextCharacterSuggestions = flag(Key.suggestions, settings.nextCharacterSuggestions)
         settings.autoCapitalization = flag(Key.autoCapitalization, settings.autoCapitalization)
         settings.doubleSpacePeriod = flag(Key.doubleSpacePeriod, settings.doubleSpacePeriod)
         return settings
@@ -105,6 +109,7 @@ public struct KeyboardSettings: Equatable, Sendable {
         defaults.set(keyPopupsEnabled, forKey: Key.popups)
         defaults.set(inlineComposition, forKey: Key.inline)
         defaults.set(simplifiedOutput, forKey: Key.simplified)
+        defaults.set(nextCharacterSuggestions, forKey: Key.suggestions)
         defaults.set(autoCapitalization, forKey: Key.autoCapitalization)
         defaults.set(doubleSpacePeriod, forKey: Key.doubleSpacePeriod)
     }
